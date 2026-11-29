@@ -591,7 +591,66 @@ func emitReceipt(r format.ReceiptSource, in format.ReceiptInput, valueVerified b
 		_, err := os.Stderr.Write(b)
 		return err
 	}
-	return os.WriteFile(path, b, 0o644)
+	return writeReceiptFile(path, b)
+}
+
+// receiptFailure decides what a receipt that could not be written does to the exit status.
+//
+// The receipt is written after the run has its verdict. When the run already failed (code is the
+// exit it will return: an integrity code, or an advisory one), that code is the answer a caller
+// acts on, and an uncoded I/O error must not replace it. The failure is reported separately on
+// stderr and nil is returned so the caller goes on to its own exit. When the run would have
+// exited 0, a receipt that was asked for and not written is the failure, so it is returned.
+func receiptFailure(err error, code int) error {
+	if err == nil || code == 0 {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "receipt not written: %v\n", err)
+	return nil
+}
+
+// receiptExistsError is the refusal for a --receipt path that already names something. It is a
+// usage error (6), as writeKeyFile codes the same refusal: the operator chose the path, and the
+// tool declined to replace what is there.
+func receiptExistsError(path string) error {
+	return &format.ExitError{Code: format.ExitUsage, Err: fmt.Errorf("--receipt %s already exists and this refuses to overwrite it: choose a new path, or move the existing file aside first", path)}
+}
+
+// checkReceiptPath refuses an existing --receipt path BEFORE the run starts, so a restore does
+// not write its records and then find that the receipt cannot be written. "" and "-" (stderr)
+// name no file. The check does not follow a symlink: a link at the path is an existing path.
+// It is a fail-fast guard, not the authority: writeReceiptFile creates the file with O_EXCL.
+func checkReceiptPath(path string) error {
+	if path == "" || path == "-" {
+		return nil
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return receiptExistsError(path)
+	}
+	return nil
+}
+
+// writeReceiptFile creates the receipt owner-only (0600) and never replaces anything: O_EXCL
+// fails on an existing file and on a symlink, whether or not its target exists. A write that
+// fails part way removes the file this call created, so no truncated receipt is left behind.
+func writeReceiptFile(path string, b []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return receiptExistsError(path)
+		}
+		return fmt.Errorf("write receipt %s: %w", path, err)
+	}
+	if _, err := f.Write(b); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return fmt.Errorf("write receipt %s: %w", path, err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("write receipt %s: %w", path, err)
+	}
+	return nil
 }
 
 func writeKeyFile(path, label string, raw []byte) error {

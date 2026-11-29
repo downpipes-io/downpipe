@@ -72,6 +72,9 @@ func parseRestoreFlags(args []string) (restoreFlags, error) {
 	if err := checkReceiptSigner(*receiptSigner); err != nil {
 		return restoreFlags{}, err
 	}
+	if err := checkReceiptPath(*receipt); err != nil {
+		return restoreFlags{}, err
+	}
 	maxMem, err := parseHumanBytes(*maxMemory)
 	if err != nil {
 		return restoreFlags{}, &format.ExitError{Code: format.ExitUsage, Err: fmt.Errorf("--max-memory: %w", err)}
@@ -202,7 +205,14 @@ func cmdRestore(ctx context.Context, args []string) error {
 	if effectiveApply && !result.OK() {
 		exitCode = foldPerRecordExit(code, perRecordExit(result))
 	}
-	if err := emitRestoreReceipt(r, result, target, verifier, started, exitCode, bundleOK, f.minIndex, f.receipt, f.receiptSigner); err != nil {
+	// The receipt is written after the records are, so a receipt that cannot be written must not
+	// replace the verdict of a restore that already has one: any non-zero exit, or a run that will
+	// still return an advisory code below, keeps its own exit and the failure goes to stderr.
+	verdictCode := exitCode
+	if verdictCode == 0 && effectiveApply && (result.SkippedConflicts > 0 || result.IncompleteMarkers > 0 || len(result.Unrenderable) > 0) {
+		verdictCode = format.ExitUnwritten
+	}
+	if err := receiptFailure(emitRestoreReceipt(r, result, target, verifier, started, exitCode, bundleOK, f.minIndex, f.receipt, f.receiptSigner), verdictCode); err != nil {
 		return err
 	}
 
