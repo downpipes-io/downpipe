@@ -62,9 +62,10 @@ each tagged release ships reproducible binaries for linux, darwin and windows (a
 local build, the tag for a release-pipeline build). See [VERIFY.md](VERIFY.md) to check a
 downloaded binary against its checksum and signature before you run it.
 
-**On macOS**, the release binaries are signed ad hoc and are not notarised by Apple. An
-archive you download with a web browser is quarantined, and so is the binary you unpack
-from it. When you run that binary, macOS blocks it. To run it:
+**On macOS**, the Apple silicon (arm64) binary is signed ad hoc and the Intel (amd64) binary is
+not signed. Neither is notarised by Apple. An archive you download with a web browser is
+quarantined, and so is the binary you unpack from it. When you run that binary, macOS blocks it.
+To run it:
 
 1. Verify the archive first, as [VERIFY.md](VERIFY.md) describes.
 2. Remove the quarantine attribute from the unpacked binary with
@@ -359,7 +360,7 @@ Every dependency this reader needs, including the post-quantum signature module
 (`filippo.io/mldsa`), is vendored into `./vendor`. The reader therefore builds,
 tests and runs from the checked-out source with no module download, and with no
 network access at all provided the machine's own Go already satisfies the
-`toolchain go1.26.10` pin in `go.mod`. That is what underpins the offline-recovery
+`toolchain go1.26.11` pin in `go.mod`. That is what underpins the offline-recovery
 promise above: if the vendor and Cloudflare are both gone, you can still rebuild
 the recovery tool from this repository alone.
 
@@ -370,11 +371,11 @@ go test  -mod=vendor ./...
 
 The toolchain pin is the one thing the checked-out source cannot supply. Under
 Go's default `GOTOOLCHAIN=auto`, a machine whose installed `go` is older than the
-pin, and whose module cache does not already hold `go1.26.10`, fetches that
+pin, and whose module cache does not already hold `go1.26.11`, fetches that
 toolchain from the module proxy before it compiles anything; with no proxy
 reachable the build exits 1 with `toolchain not available` rather than quietly
-falling back to the older Go. Driven against a clean module cache
-with `GOPROXY=off` on a machine running go1.26.1: `GOTOOLCHAIN=auto` exits 1,
+falling back to the older Go. With a clean module cache,
+`GOPROXY=off` and a machine running go1.26.1, `GOTOOLCHAIN=auto` exits 1,
 `GOTOOLCHAIN=local` exits 0 and the binary reports `downpipe dev`, and the same
 `auto` build exits 0 against a cache that already holds the pinned toolchain,
 which is why a machine that has built this repository before will not show the

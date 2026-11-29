@@ -3,6 +3,7 @@ package format
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -318,6 +319,9 @@ func (sr *StreamReader) walkShardsConcurrent(mk []byte, perRecord func(rec spec.
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		// Closing order on every exit lets the consumer see that no further shard will be
+		// launched, so an interrupt cannot leave it waiting for a future that never arrives.
+		defer close(order)
 		for i := range shards {
 			// Byte budget: wait while the already-buffered shards meet the cap (M>0). Re-checks
 			// ctx so a cancel (and its Broadcast) releases the wait instead of hanging.
@@ -371,7 +375,15 @@ func (sr *StreamReader) walkShardsConcurrent(mk []byte, perRecord func(rec spec.
 	// pipeline and join before returning.
 	var walkErr error
 	for i := 0; i < total; i++ {
-		res := <-(<-order)
+		fut, ok := <-order
+		if !ok {
+			walkErr = ctx.Err()
+			if walkErr == nil {
+				walkErr = errors.New("shard walk ended before every shard was delivered")
+			}
+			break
+		}
+		res := <-fut
 		if res.err != nil {
 			walkErr = res.err
 			break

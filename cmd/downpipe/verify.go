@@ -37,6 +37,9 @@ func cmdVerify(ctx context.Context, args []string) error {
 	if err := checkReceiptSigner(*receiptSigner); err != nil {
 		return err
 	}
+	if err := checkReceiptPath(*receipt); err != nil {
+		return err
+	}
 	store, err := sf.resolve()
 	if err != nil {
 		return err
@@ -100,7 +103,13 @@ func cmdVerify(ctx context.Context, args []string) error {
 	emitVerifySummary(*run, r.RecordCount(), out, *deep, deepResult, code, bundleVerdict(*checkBundle, bundleOK))
 	warnIfRollbackOverridden(r.Freshness())
 
-	if err := emitVerifyReceipt(r, verifier, started, *deep, deepResult, code, *minIndex, bundleOK, *receipt, *receiptSigner); err != nil {
+	// An advisory exit (incompleteness markers) is a verdict too, so a receipt failure must not
+	// replace it with an uncoded exit.
+	verdictCode := code
+	if verdictCode == 0 && *deep && deepResult != nil && deepResult.IncompleteMarkers > 0 {
+		verdictCode = format.ExitIncompleteMarkers
+	}
+	if err := receiptFailure(emitVerifyReceipt(r, verifier, started, *deep, deepResult, code, *minIndex, bundleOK, *receipt, *receiptSigner), verdictCode); err != nil {
 		return err
 	}
 	if code != 0 {

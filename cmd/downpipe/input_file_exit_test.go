@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,6 +106,19 @@ func replaceFlagValue(args []string, flag, path string) []string {
 	return append(append([]string{}, args...), flag, path)
 }
 
+// freshReceipt gives a command line that names --receipt a receipt path no earlier run used. A
+// receipt is created with O_EXCL and an existing path is refused with exit 6, which is also the
+// code every case below expects, so a shared path would turn every case after the first into a
+// pass for the wrong reason.
+func freshReceipt(args []string, dir string, n int) []string {
+	for _, a := range args {
+		if a == "--receipt" {
+			return replaceFlagValue(args, "--receipt", filepath.Join(dir, fmt.Sprintf("receipt-%d.json", n)))
+		}
+	}
+	return args
+}
+
 func TestUnreadableInputFileIsAUsageError(t *testing.T) {
 	silenceOutput(t)
 	dir := t.TempDir()
@@ -136,6 +150,7 @@ func TestUnreadableInputFileIsAUsageError(t *testing.T) {
 	missing := filepath.Join(dir, "no-such-file-anywhere")
 
 	checked := 0
+	runs := 0
 	for _, cmd := range dispatchCases(t) {
 		flags, ok := inputFileFlags[cmd]
 		if !ok {
@@ -152,14 +167,16 @@ func TestUnreadableInputFileIsAUsageError(t *testing.T) {
 		// Cloudflare and recombine needs custody artefacts, so their base lines name an absent file
 		// deliberately and every case is already the only variable.
 		if len(flags) > 0 && !noSucceedingBaseLine[cmd] {
-			if got := run(base); got != 0 {
+			runs++
+			if got := run(freshReceipt(base, out, runs)); got != 0 {
 				t.Errorf("the base command line for %s exited %d, want 0, so every case below varies two things and proves nothing about the flag it names.\nargs: %v", cmd, got, base)
 				continue
 			}
 		}
 		for _, flag := range flags {
 			checked++
-			args := replaceFlagValue(base, flag, missing)
+			runs++
+			args := freshReceipt(replaceFlagValue(base, flag, missing), out, runs)
 			if got := run(args); got != format.ExitUsage {
 				t.Errorf("%s with an unreadable %s exited %d, want %d (ExitUsage): the operator named a path that is not there, which is a usage error and not a finding about the archive.\nargs: %v", cmd, flag, got, format.ExitUsage, args)
 			}

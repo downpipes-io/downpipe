@@ -35,9 +35,18 @@ describes the engine's separate distribution path.
 
 ## Step 1: check the checksum
 
+Download the platform archive, `checksums.txt`, `checksums.txt.cosign-bundle` and
+`downpipe.intoto.jsonl` from the release page into one folder. Run every check in that folder.
+
 ```bash
-sha256sum --check --ignore-missing checksums.txt
+grep ' downpipe_X.Y.Z_linux_amd64.tar.gz$' checksums.txt | shasum -a 256 -c -
+# downpipe_X.Y.Z_linux_amd64.tar.gz: OK
 ```
+
+The command checks the archive's own line of `checksums.txt`. It passes only when the output is `OK`
+for your archive. Replace the archive name with the one you downloaded. Do not check the whole file
+with the `--ignore-missing` option: that option skips a listed file that is absent, so an archive in
+another folder is not checked.
 
 ## Step 2: verify the checksum file's signature
 
@@ -69,14 +78,15 @@ the cosign signature above. `checksums.txt` is not a subject of this statement.
 Install [`slsa-verifier`](https://github.com/slsa-framework/slsa-verifier), then:
 
 ```bash
-slsa-verifier verify-artifact <the platform archive, e.g. downpipe_0.3.3_linux_amd64.tar.gz> \
+slsa-verifier verify-artifact <the platform archive, e.g. downpipe_0.3.6_linux_amd64.tar.gz> \
   --provenance-path downpipe.intoto.jsonl \
   --source-uri github.com/downpipes-io/downpipe \
-  --source-tag <the release tag, e.g. v0.3.3>
+  --source-tag <the release tag, e.g. v0.3.6>
 ```
 
-The v0.3.3 provenance names source commit `ebe47b77`, which is not in this repository. The
-check above does not fetch that commit, and it passes for v0.3.3.
+The provenance binds the archive to the workflow run, the repository and the release tag. The
+check does not need the source commit fetched, so it passes with only the archive and
+`downpipe.intoto.jsonl`.
 
 A release before v0.3.1 carries no `downpipe.intoto.jsonl`; verify it with steps 1-2 above only.
 

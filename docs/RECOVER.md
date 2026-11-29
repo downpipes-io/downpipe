@@ -103,7 +103,7 @@ go build ./cmd/downpipe
 ```
 
 Every dependency is vendored, so that build downloads no module. The one thing it
-needs of the outside world is the toolchain: `go.mod` pins `toolchain go1.26.10`,
+needs of the outside world is the toolchain: `go.mod` pins `toolchain go1.26.11`,
 and under Go's default `GOTOOLCHAIN=auto` a machine whose installed `go` is older
 than the pin fetches that toolchain before it compiles anything. On a disconnected
 machine that download fails, and the build exits 1. Check `go version` against the
@@ -449,7 +449,15 @@ exits `14`. The receipt carries the same counts as `refusedCount`, `refusedLockN
 
 A signed, machine-readable restore receipt records the same outcome in detail;
 write one with `--receipt <path>` and, if you hold a signer private-key file, sign it
-with `--receipt-signer <path>`.
+with `--receipt-signer <path>`. The receipt file is created readable by its owner only
+(`0600`), and `--receipt` refuses a path that already exists, including a symbolic link, with
+exit `6`. The check runs before the command opens the archive, so a refused path leaves
+no restored files behind. Choose a new path for each run.
+
+If the receipt cannot be written after the run, for example because its directory does not
+exist, the command prints `receipt not written: <reason>` on stderr and still exits with the
+code of its own result, so an integrity code is not hidden. A run that would otherwise have
+exited `0` exits non-zero when the receipt it was asked to write cannot be written.
 
 ## Recovering bytes when something is wrong
 
